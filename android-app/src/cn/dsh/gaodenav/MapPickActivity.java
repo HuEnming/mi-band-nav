@@ -147,10 +147,14 @@ public class MapPickActivity extends Activity {
                 confirmPick();
             }
         });
-        row.addView(cancel, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        row.addView(confirm, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        flatButton(cancel);
+        flatButton(confirm);
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        cancelLp.rightMargin = dp(4);
+        LinearLayout.LayoutParams confirmLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        confirmLp.leftMargin = dp(4);
+        row.addView(cancel, cancelLp);
+        row.addView(confirm, confirmLp);
         bottom.addView(row);
 
         FrameLayout.LayoutParams bottomLp = new FrameLayout.LayoutParams(
@@ -321,6 +325,19 @@ public class MapPickActivity extends Activity {
         d.setColor(color);
         d.setCornerRadius(dp(radiusDp));
         return d;
+    }
+
+    /** 去掉默认抬升阴影/最小尺寸/字体留白：圆角四角不再露色，文字居中 */
+    private void flatButton(Button b) {
+        b.setStateListAnimator(null);
+        b.setElevation(0);
+        b.setPadding(0, 0, 0, 0);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setIncludeFontPadding(false);
+        b.setGravity(Gravity.CENTER);
     }
 
     private int dp(int v) {

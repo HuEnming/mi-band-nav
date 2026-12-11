@@ -70,6 +70,7 @@ public class MainActivity extends Activity {
     private static final int ICON_ROUTE = 1;
     private static final int ICON_SETTINGS = 2;
     private static final int ICON_LOCATE = 3;
+    private static final int ICON_TRACK = 4;
 
     /** 定位权限请求码 */
     private static final int REQ_LOCATION_PERM = 3001;
@@ -380,6 +381,8 @@ public class MainActivity extends Activity {
             }
         });
 
+        centerButtonText(pasteBtn);
+        centerButtonText(goSearchBtn);
         searchBar.addView(searchIcon, new LinearLayout.LayoutParams(dp(18), dp(18)));
         LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -473,7 +476,7 @@ public class MainActivity extends Activity {
         bLp.bottomMargin = dp(74);
         root.addView(bottom, bLp);
 
-        // ---- 底部功能栏（地图 / 路线 / 设置），高德风格的固定 Tab ----
+        // ---- 底部功能栏（地图 / 路线 / 轨迹 / 设置），高德风格的固定 Tab ----
         LinearLayout tabBar = new LinearLayout(this);
         tabBar.setOrientation(LinearLayout.HORIZONTAL);
         tabBar.setBackgroundColor(WHITE);
@@ -489,6 +492,15 @@ public class MainActivity extends Activity {
                     startActivity(new Intent(MainActivity.this, NavSdkActivity.class));
                 } catch (Throwable t) {
                     Repo.log("打开路线页失败: " + t);
+                }
+            }
+        }), weight1());
+        tabBar.addView(tabItem(ICON_TRACK, "轨迹", false, new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(MainActivity.this, TrackHomeActivity.class));
+                } catch (Throwable t) {
+                    Repo.log("打开轨迹页失败: " + t);
                 }
             }
         }), weight1());
@@ -567,6 +579,7 @@ public class MainActivity extends Activity {
         connect.setTextColor(BLUE);
         connect.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         connect.setBackground(outline(BLUE, 10));
+        centerButtonText(connect);
         connect.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 Bridge.get().connect(true);
@@ -578,8 +591,10 @@ public class MainActivity extends Activity {
 
         View divider = new View(this);
         divider.setBackgroundColor(0xFFECEFF3);
-        card.addView(divider, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        divLp.topMargin = dp(14);
+        card.addView(divider, divLp);
 
         // 高德 Key
         TextView keyTitle = new TextView(this);
@@ -631,8 +646,10 @@ public class MainActivity extends Activity {
                 showKeyEditor(true);
             }
         });
-        keyRow.addView(keySaveBtn, weight1());
-        keyRow.addView(keyEditBtn, weight1());
+        LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(0, dp(38), 1f);
+        LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(0, dp(38), 1f);
+        keyRow.addView(keySaveBtn, saveLp);
+        keyRow.addView(keyEditBtn, editLp);
         card.addView(keyRow, margins(0, dp(6), 0, 0));
 
         TextView version = new TextView(this);
@@ -648,6 +665,7 @@ public class MainActivity extends Activity {
         close.setTextColor(TEXT_DARK);
         close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         close.setBackground(rounded(0xFFEEF1F5, 10));
+        centerButtonText(close);
         close.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 settingsSheet.setVisibility(View.GONE);
@@ -1115,18 +1133,44 @@ public class MainActivity extends Activity {
             p.setStyle(Paint.Style.FILL);
             c.drawCircle(18, 6, 2.6f, p);
         } else if (kind == ICON_SETTINGS) {
-            for (int i = 0; i < 8; i++) {
-                c.save();
-                c.translate(12, 12);
-                c.rotate(i * 45f);
-                p.setStyle(Paint.Style.FILL);
-                c.drawRect(-1.6f, -10.6f, 1.6f, -7.4f, p);
-                c.restore();
+            // 齿轮轮廓：8 个梯形齿 + 中心圆孔，线性风格与其他图标一致
+            final int teeth = 8;
+            final double outer = 9.6, root = 7.4;
+            final double step = 2 * Math.PI / teeth;
+            final double tipHalf = step * 0.17, rootHalf = step * 0.30;
+            android.graphics.Path gear = new android.graphics.Path();
+            for (int i = 0; i < teeth; i++) {
+                double a0 = i * step - Math.PI / 2;
+                double[] ang = {a0 - rootHalf, a0 - tipHalf, a0 + tipHalf, a0 + rootHalf};
+                double[] rad = {root, outer, outer, root};
+                for (int k = 0; k < 4; k++) {
+                    float x = (float) (12 + rad[k] * Math.cos(ang[k]));
+                    float y = (float) (12 + rad[k] * Math.sin(ang[k]));
+                    if (i == 0 && k == 0) gear.moveTo(x, y); else gear.lineTo(x, y);
+                }
             }
+            gear.close();
             p.setStyle(Paint.Style.STROKE);
-            c.drawCircle(12, 12, 6.2f, p);
+            c.drawPath(gear, p);
+            c.drawCircle(12, 12, 3.4f, p);
+        } else if (kind == ICON_TRACK) {
+            // 平滑 S 形轨迹（起点空心圆 / 终点实心圆）+ 右下角「导入」托盘箭头，和「路线」的折线图标区分开
+            android.graphics.Path curve = new android.graphics.Path();
+            curve.moveTo(5.5f, 15f);
+            curve.cubicTo(5.5f, 8f, 13.5f, 13f, 13.5f, 6.8f);
+            p.setStyle(Paint.Style.STROKE);
+            c.drawPath(curve, p);
+            c.drawCircle(5.5f, 17.2f, 2.1f, p);
             p.setStyle(Paint.Style.FILL);
-            c.drawCircle(12, 12, 2.4f, p);
+            c.drawCircle(13.5f, 5.2f, 2.3f, p);
+            p.setStyle(Paint.Style.STROKE);
+            android.graphics.Path tray = new android.graphics.Path();
+            tray.moveTo(14f, 18f); tray.lineTo(14f, 21f); tray.lineTo(22f, 21f); tray.lineTo(22f, 18f);
+            c.drawPath(tray, p);
+            c.drawLine(18f, 11.5f, 18f, 18f, p);
+            android.graphics.Path head = new android.graphics.Path();
+            head.moveTo(15.4f, 15.6f); head.lineTo(18f, 18.2f); head.lineTo(20.6f, 15.6f);
+            c.drawPath(head, p);
         } else if (kind == ICON_LOCATE) {
             p.setStyle(Paint.Style.STROKE);
             c.drawCircle(12, 12, 6.6f, p);
@@ -1140,6 +1184,20 @@ public class MainActivity extends Activity {
         return new BitmapDrawable(getResources(), bmp);
     }
 
+    /** 固定高度的小按钮：去掉默认内边距/最小高度/字体留白，让文字上下居中不被裁切 */
+    private void centerButtonText(Button b) {
+        b.setPadding(0, 0, 0, 0);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setIncludeFontPadding(false);
+        b.setGravity(Gravity.CENTER);
+        // 默认 Button 带抬升阴影，圆角背景的四角会露出方形阴影色，统一去掉
+        b.setStateListAnimator(null);
+        b.setElevation(0);
+    }
+
     private Button smallButton(String label, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(label);
@@ -1148,6 +1206,7 @@ public class MainActivity extends Activity {
         b.setTextColor(BLUE);
         b.setBackground(rounded(0xFFEEF4FF, 10));
         b.setOnClickListener(l);
+        centerButtonText(b);
         return b;
     }
 

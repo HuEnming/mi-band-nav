@@ -7,7 +7,7 @@ package cn.dsh.gaodenav;
  * {"type":"stop"}
  *
  * turn 取值：left | right | straight | slight-left | slight-right |
- *            uturn-left | uturn-right | arrive
+ *            uturn-left | uturn-right | sharp-left | sharp-right | arrive
  *
  * 注意：rpk 端 formatDist/formatRemain 对 undefined 不显示；对 -1 会显示成「0米」，
  * 所以未知字段（<0）这里直接**不输出**，让手环端隐藏该行。
@@ -20,7 +20,7 @@ public final class NavFrame {
      */
     public static final String[] TURNS = {
             "left", "right", "straight", "slight-left", "slight-right",
-            "uturn-left", "uturn-right", "arrive"
+            "uturn-left", "uturn-right", "sharp-left", "sharp-right", "arrive"
     };
 
     public String turn = "straight";

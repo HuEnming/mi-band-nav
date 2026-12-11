@@ -150,6 +150,8 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
     private LinearLayout prefSheet;
     private final TextView[] prefPills = new TextView[6];
     private Button prefBtn;
+    /** 互换起终点后重新算路：算完不自动收起顶部表单（仅生效一次） */
+    private boolean keepPanelOpen;
     /** 高德偏好的展示顺序与对应的算路策略（AMapNavi PathPlanningStrategy） */
     private static final String[] PREF_LABELS =
             {"高德智能推荐", "高速优先", "不走高速", "躲避拥堵", "少收费", "时间优先"};
@@ -173,7 +175,7 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
     /** 路线链接里指定的起点：非空则算路用它，否则用当前定位 */
     private NaviLatLng planFrom;
     private String fromName = "";
-    private TextView fromView;
+    private EditText fromInput;
     /** 驾车策略（来自链接 policy），-1 表示用默认 */
     private int planPolicy = -1;
 
@@ -456,9 +458,9 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         titleRow.addView(text("去哪儿", TEXT_DARK, 18, true), weight1());
-        titleRow.addView(smallButton("收起", new View.OnClickListener() {
+        titleRow.addView(compactButton("收起", new View.OnClickListener() {
             public void onClick(View v) { collapsePanel(true); }
-        }));
+        }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)));
         setupPanel.addView(titleRow, margins(0, 0, 0, dp(10)));
 
         // 起点行：默认「我的位置」，可搜索/地图选点修改，右侧按钮与终点互换
@@ -466,14 +468,32 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
         fromRow.setOrientation(LinearLayout.HORIZONTAL);
         fromRow.setGravity(Gravity.CENTER_VERTICAL);
         fromRow.setBackground(rounded(0xFFF2F4F7, 10));
-        fromRow.setPadding(dp(12), dp(8), dp(6), dp(8));
+        fromRow.setPadding(dp(12), 0, dp(6), 0);
         TextView fromDot = text("●", 0xFF2FBF71, 12, false);
         LinearLayout.LayoutParams fromDotLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         fromDotLp.rightMargin = dp(8);
         fromRow.addView(fromDot, fromDotLp);
-        fromView = text("我的位置", TEXT_DARK, 14, false);
-        fromRow.addView(fromView, weight1());
+        fromInput = new EditText(this);
+        fromInput.setHint("输入起点（默认我的位置）");
+        fromInput.setText("我的位置");
+        fromInput.setSingleLine(true);
+        fromInput.setTextColor(TEXT_DARK);
+        fromInput.setHintTextColor(TEXT_GRAY);
+        fromInput.setBackground(null);
+        fromInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        fromInput.setPadding(0, 0, 0, 0);
+        fromInput.setGravity(Gravity.CENTER_VERTICAL);
+        fromInput.setSelectAllOnFocus(true); // 点进去直接输入即可覆盖「我的位置」
+        fromInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        fromInput.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent event) {
+                pickingTarget = PICK_FROM;
+                doSearch();
+                return true;
+            }
+        });
+        fromRow.addView(fromInput, weight1());
         Button swapBtn = new Button(this);
         swapBtn.setText("⇅");
         swapBtn.setAllCaps(false);
@@ -481,18 +501,24 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
         swapBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         swapBtn.setBackground(null);
         swapBtn.setPadding(dp(10), 0, dp(10), 0);
+        swapBtn.setMinWidth(0); swapBtn.setMinimumWidth(0);
+        swapBtn.setMinHeight(0); swapBtn.setMinimumHeight(0);
+        swapBtn.setStateListAnimator(null); swapBtn.setElevation(0);
         swapBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { swapFromDest(); }
         });
         fromRow.addView(swapBtn);
-        setupPanel.addView(fromRow, margins(0, 0, 0, dp(8)));
+        LinearLayout.LayoutParams fromRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        fromRowLp.bottomMargin = dp(8);
+        setupPanel.addView(fromRow, fromRowLp);
 
         // 终点行：红点 + 输入框（高德「输入终点」样式），回车即搜索
         LinearLayout destRow = new LinearLayout(this);
         destRow.setOrientation(LinearLayout.HORIZONTAL);
         destRow.setGravity(Gravity.CENTER_VERTICAL);
         destRow.setBackground(rounded(0xFFF2F4F7, 10));
-        destRow.setPadding(dp(12), dp(2), dp(12), dp(2));
+        destRow.setPadding(dp(12), 0, dp(12), 0);
         TextView destDot = text("●", 0xFFE5484D, 12, false);
         LinearLayout.LayoutParams destDotLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -506,7 +532,9 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
         destInput.setHintTextColor(TEXT_GRAY);
         destInput.setBackground(null);
         destInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        destInput.setPadding(0, dp(10), 0, dp(10));
+        destInput.setPadding(0, 0, 0, 0);
+        destInput.setSelectAllOnFocus(true);
+        destInput.setGravity(Gravity.CENTER_VERTICAL);
         destInput.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent event) {
                 pickingTarget = PICK_DEST;
@@ -515,26 +543,29 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
             }
         });
         destRow.addView(destInput, weight1());
-        setupPanel.addView(destRow, margins(0, 0, 0, dp(8)));
+        LinearLayout.LayoutParams destRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        destRowLp.bottomMargin = dp(8);
+        setupPanel.addView(destRow, destRowLp);
 
         LinearLayout searchRow = new LinearLayout(this);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
         searchRow.addView(smallButton("搜索", new View.OnClickListener() {
             public void onClick(View v) {
-                pickingTarget = PICK_DEST;
+                pickingTarget = focusedTarget();
                 doSearch();
             }
-        }), weight1());
+        }), gapLp(0, 3));
         searchRow.addView(smallButton("地图选点", new View.OnClickListener() {
             public void onClick(View v) {
-                pickingTarget = PICK_DEST;
+                pickingTarget = focusedTarget();
                 openMapPicker();
             }
-        }), weight1());
+        }), gapLp(1, 3));
         moreBtn = smallButton("更多", new View.OnClickListener() {
             public void onClick(View v) { toggleMore(); }
         });
-        searchRow.addView(moreBtn, weight1());
+        searchRow.addView(moreBtn, gapLp(2, 3));
         setupPanel.addView(searchRow, margins(0, 0, 0, dp(8)));
 
         selectedView = text("未选择目的地", BLUE, 13, true);
@@ -582,28 +613,28 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
                     runPoiSearch(q);
                 }
             }
-        }), weight1());
+        }), gapLp(0, 4));
         viaRow.addView(smallButton("沿途搜", new View.OnClickListener() {
             public void onClick(View v) { pickingTarget = PICK_VIA; alongSearch(); }
-        }), weight1());
+        }), gapLp(1, 4));
         viaRow.addView(smallButton("地图选途经点", new View.OnClickListener() {
             public void onClick(View v) {
                 pickingTarget = PICK_VIA;
                 openMapPicker();
             }
-        }), weight1());
+        }), gapLp(2, 4));
         viaRow.addView(smallButton("清空", new View.OnClickListener() {
             public void onClick(View v) {
                 vias.clear();
                 renderVias();
                 setSetupStatus("已清空途经点");
             }
-        }), weight1());
+        }), gapLp(3, 4));
         morePanel.addView(viaRow, margins(0, dp(2), 0, dp(6)));
 
         // 驾车偏好切换（高德的「躲避拥堵/高速优先/少收费」）
         // 高德式：偏好收进底部弹层，页面上只留一个入口，显示当前偏好
-        prefBtn = smallButton("偏好：高德智能推荐", new View.OnClickListener() {
+        prefBtn = compactButton("偏好：高德智能推荐", new View.OnClickListener() {
             public void onClick(View v) { showPrefSheet(); }
         });
 
@@ -620,6 +651,7 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
             tab.setPadding(dp(4), dp(9), dp(4), dp(9));
             tab.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
+                    keepPanelOpen = destLatLng != null; // 切换驾车/骑行/步行：重算后不收起表单
                     prepareRoute(m);
                     updateModeTabs();
                 }
@@ -628,7 +660,11 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
             modeRow.addView(tab, weight1());
         }
         setupPanel.addView(modeRow, margins(0, dp(2), 0, dp(4)));
-        setupPanel.addView(prefBtn, margins(0, dp(2), 0, dp(4)));
+        LinearLayout.LayoutParams prefLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        prefLp.topMargin = dp(2);
+        prefLp.bottomMargin = dp(4);
+        setupPanel.addView(prefBtn, prefLp);
 
         // 高德路线页空态：历史路线 / 历史搜索（点一条直接导入）
         historyBox = new LinearLayout(this);
@@ -664,9 +700,9 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
         cardTitleRow.setGravity(Gravity.CENTER_VERTICAL);
         routeCardTitle = text("为你找到的路线", TEXT_DARK, 14, true);
         cardTitleRow.addView(routeCardTitle, weight1());
-        cardTitleRow.addView(smallButton("路线偏好", new View.OnClickListener() {
+        cardTitleRow.addView(compactButton("路线偏好", new View.OnClickListener() {
             public void onClick(View v) { showPrefSheet(); }
-        }));
+        }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)));
         handleArea.addView(cardTitleRow, margins(0, dp(6), 0, 0));
         handleArea.setOnTouchListener(handleTouch);
         routeCard.addView(handleArea);
@@ -699,14 +735,14 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
         root.addView(routeCard, routeCardLp);
 
         // 面板收起后的小入口
-        expandBtn = smallButton("选择目的地", new View.OnClickListener() {
+        expandBtn = compactButton("选择目的地", new View.OnClickListener() {
             public void onClick(View v) {
                 collapsePanel(false);
             }
         });
         expandBtn.setVisibility(View.GONE);
         FrameLayout.LayoutParams ebLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
         ebLp.gravity = Gravity.TOP | Gravity.LEFT;
         ebLp.leftMargin = dp(10);
         ebLp.topMargin = dp(10);
@@ -988,9 +1024,9 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         titleRow.addView(text("路线偏好", TEXT_DARK, 17, true), weight1());
-        titleRow.addView(smallButton("关闭", new View.OnClickListener() {
+        titleRow.addView(compactButton("关闭", new View.OnClickListener() {
             public void onClick(View v) { hidePrefSheet(); }
-        }));
+        }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)));
         prefSheet.addView(titleRow, margins(0, 0, 0, dp(12)));
 
         LinearLayout row1 = new LinearLayout(this);
@@ -1052,6 +1088,7 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
         driveStrategy = PREF_STRATEGIES[idx];
         updatePrefPills();
         if (destLatLng != null && navi != null) {
+            keepPanelOpen = true; // 换偏好重算：不收起表单
             prepareRoute(0); // 偏好只对驾车有意义
             setSetupStatus("已切换「" + PREF_LABELS[idx] + "」，正在重新算路…");
         } else {
@@ -1077,16 +1114,42 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
 
     // ---------------------------------------------------------------- 目的地：搜索 / 候选 / 地图选点
 
+    /** 搜索 / 地图选点作用于谁：起点框有焦点就是起点，否则是终点 */
+    private int focusedTarget() {
+        return fromInput != null && fromInput.hasFocus() ? PICK_FROM : PICK_DEST;
+    }
+
     private void doSearch() {
-        String raw = destInput.getText() == null ? "" : destInput.getText().toString().trim();
+        boolean forFrom = pickingTarget == PICK_FROM;
+        EditText src = forFrom ? fromInput : destInput;
+        String raw = src.getText() == null ? "" : src.getText().toString().trim();
         if (raw.length() == 0) {
-            setSetupStatus("请输入地名或坐标");
+            setSetupStatus(forFrom ? "请输入起点地名或坐标" : "请输入地名或坐标");
+            return;
+        }
+        if (forFrom && "我的位置".equals(raw)) {
+            // 改回「我的位置」：清掉自定义起点，回到实时定位
+            planFrom = null;
+            fromName = "";
+            updateFromView();
+            clearCandidates();
+            if (destLatLng != null && navi != null) {
+                keepPanelOpen = true;
+                prepareRoute(naviMode);
+            }
+            setSetupStatus("起点已设为我的位置");
+            pickingTarget = PICK_DEST;
             return;
         }
         NaviLatLng direct = parseLatLng(raw);
         if (direct != null) {
             // 坐标模式：直接可用，无需搜索
-            selectDestination("自定义坐标", "", direct, "坐标输入");
+            if (forFrom) {
+                selectOrigin("自定义坐标", "", direct);
+                pickingTarget = PICK_DEST;
+            } else {
+                selectDestination("自定义坐标", "", direct, "坐标输入");
+            }
             return;
         }
         runPoiSearch(raw);
@@ -1409,9 +1472,14 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
             historyBox.setVisibility(View.GONE);
         }
         History.addDestination(this, destName, latLng.getLatitude(), latLng.getLongitude());
+        if (destInput != null && destName.length() > 0) {
+            destInput.setText(destName); // 把选中的结果填进终点框
+        }
+        hideKeyboardAndFocus();
         setSelectedText();
         centerOnDestination();
         // 高德行为：选定目的地后立刻按当前出行方式算路并给出方案，不用再点一次「驾车」
+        keepPanelOpen = false; // 首次出方案才自动收起；清掉可能残留的标记
         prepareRoute(naviMode);
         setSetupStatus("已设定目的地（" + from + "），正在规划路线…");
         Repo.log("[SDK] 目的地(" + from + "): " + destName + " " + destAddress + " " + latLng);
@@ -1462,6 +1530,25 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
     }
 
     /** 起终点互换：起点用当前定位或已设起点，与目的地对调后重新算路 */
+    /** 收起软键盘并让两个输入框都失焦，之后「搜索 / 地图选点」默认作用于终点 */
+    private void hideKeyboardAndFocus() {
+        try {
+            View f = getCurrentFocus();
+            if (f != null) {
+                android.view.inputmethod.InputMethodManager imm =
+                        (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null) {
+                    imm.hideSoftInputFromWindow(f.getWindowToken(), 0);
+                }
+            }
+            if (fromInput != null) fromInput.clearFocus();
+            if (destInput != null) destInput.clearFocus();
+        } catch (Throwable ignore) {
+            // ignore
+        }
+        pickingTarget = PICK_DEST;
+    }
+
     private void swapFromDest() {
         if (destLatLng == null) {
             setSetupStatus("请先选定目的地，再互换");
@@ -1484,7 +1571,11 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
         destAddress = "";
         updateFromView();
         setSelectedText();
+        if (destInput != null) {
+            destInput.setText(destName); // 终点输入框同步显示换过来的原起点
+        }
         if (navi != null) {
+            keepPanelOpen = true; // 互换后重新算路，不要自动收起表单
             prepareRoute(naviMode);
         }
         setSetupStatus("已互换起终点，正在重新算路…");
@@ -1509,14 +1600,10 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
     }
 
     private void updateFromView() {
-        if (fromView == null) {
+        if (fromInput == null) {
             return;
         }
-        String n = fromName.length() > 0 ? fromName : "我的位置";
-        if (n.length() > 16) {
-            n = n.substring(0, 16) + "…";
-        }
-        fromView.setText(n);
+        fromInput.setText(fromName.length() > 0 ? fromName : "我的位置");
     }
 
     /** 设为起点（搜索候选/地图选点回调里 pickingTarget==PICK_FROM 时调用） */
@@ -1524,6 +1611,12 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
         planFrom = latLng;
         fromName = safe(name).length() > 0 ? safe(name) : "自定义起点";
         updateFromView();
+        clearCandidates();
+        hideKeyboardAndFocus();
+        if (destLatLng != null && navi != null) {
+            keepPanelOpen = true; // 改起点后重算，保持表单展开方便继续改
+            prepareRoute(naviMode);
+        }
         setSetupStatus("已设起点：" + fromName + "（原起点来自定位/路线链接，已被覆盖）");
         Repo.log("[SDK] 起点(" + fromName + ") " + address + " " + latLng);
     }
@@ -1783,7 +1876,31 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         b.setBackground(rounded(0xFFEAF2FF, 10));
         b.setOnClickListener(l);
+        // 去掉默认抬升阴影，否则圆角四角会露出方形阴影色
+        b.setStateListAnimator(null);
+        b.setElevation(0);
         return b;
+    }
+
+    /** 固定高度的紧凑按钮（标题行用）：去掉默认最小高度/内边距，文字上下居中 */
+    private Button compactButton(String label, View.OnClickListener l) {
+        Button b = smallButton(label, l);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setPadding(dp(12), 0, dp(12), 0);
+        b.setIncludeFontPadding(false);
+        b.setGravity(Gravity.CENTER);
+        return b;
+    }
+
+    /** 一行等分按钮的布局参数：固定高度，相邻按钮之间留 8dp 间隔 */
+    private LinearLayout.LayoutParams gapLp(int index, int count) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        if (index > 0) lp.leftMargin = dp(4);
+        if (index < count - 1) lp.rightMargin = dp(4);
+        return lp;
     }
 
     private GradientDrawable rounded(int color, int radiusDp) {
@@ -2098,6 +2215,7 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
                     dp(150), ViewGroup.LayoutParams.WRAP_CONTENT);
             cp.rightMargin = dp(8);
+            if (i == 0) cp.leftMargin = dp(8); // 与方案之间的间隔一致
             routeBox.addView(card, cp);
         }
         // 默认预览推荐路线
@@ -2128,7 +2246,11 @@ public class NavSdkActivity extends Activity implements NaviCallbackAdapter.Host
         routeCardLp.height = panelHeight(1);
         routeCard.setLayoutParams(routeCardLp);
         panelState = 1;
-        collapsePanel(true); // 收起顶部表单，让地图和路线露出来
+        if (keepPanelOpen) {
+            keepPanelOpen = false; // 互换起终点触发的重算：保持表单展开
+        } else {
+            collapsePanel(true); // 收起顶部表单，让地图和路线露出来
+        }
         setSetupStatus("已算出 " + built.size() + " 条路线，点选后按「开始导航」");
     }
 

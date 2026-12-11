@@ -82,6 +82,8 @@ const ICONS = {
   'slight-right': BASE + 'slight-right.png',
   'uturn-left': BASE + 'uturn-left.png',
   'uturn-right': BASE + 'uturn-right.png',
+  'sharp-left': BASE + 'sharp-left.png',
+  'sharp-right': BASE + 'sharp-right.png',
   arrive: BASE + 'arrive.png'
 }
 
@@ -134,11 +136,16 @@ export default {
   handleMessage(msg) {
     if (!msg || !msg.type) return
     if (msg.type === 'nav') {
-      this.hasNav = true
-      this.actionText = msg.action || '直行'
-      this.iconPath = ICONS[msg.turn] || ICONS.straight
-      this.distText = this.formatDist(msg.distMeters)
-      this.remainText = this.formatRemain(msg.remainSeconds, msg.remainMeters)
+      // 只在值变化时才赋值，避免无变化的重复重绘
+      const action = msg.action || '直行'
+      const icon = ICONS[msg.turn] || ICONS.straight
+      const dist = this.formatDist(msg.distMeters)
+      const remain = this.formatRemain(msg.remainSeconds, msg.remainMeters)
+      if (!this.hasNav) this.hasNav = true
+      if (this.actionText !== action) this.actionText = action
+      if (this.iconPath !== icon) this.iconPath = icon
+      if (this.distText !== dist) this.distText = dist
+      if (this.remainText !== remain) this.remainText = remain
       if (msg.seq && msg.seq > this.lastSeq) {
         this.lastSeq = msg.seq
         if (msg.vibrate !== false) {

@@ -8,7 +8,10 @@
       <text class="hint" show="{{!hasNav}}">{{hintText}}</text>
       <text class="sub" show="{{!hasNav}}">{{subText}}</text>
     </div>
-    <text class="remain" show="{{hasNav}}">{{remainText}}</text>
+    <div class="remain-box" show="{{hasNav}}">
+      <text class="remain" show="{{remainTime}}">{{remainTime}}</text>
+      <text class="remain" show="{{remainDist}}">{{remainDist}}</text>
+    </div>
   </div>
 </template>
 
@@ -19,8 +22,8 @@
   justify-content: space-between;
   width: 100%;
   height: 100%;
-  padding-top: 12px;
-  padding-bottom: 14px;
+  padding-top: 28px;
+  padding-bottom: 52px;
   background-color: #000000;
 }
 .status {
@@ -62,6 +65,10 @@
   color: #6f6f6f;
   text-align: center;
 }
+.remain-box {
+  flex-direction: column;
+  align-items: center;
+}
 .remain {
   font-size: 17px;
   color: #b9b9b9;
@@ -82,6 +89,8 @@ const ICONS = {
   'slight-right': BASE + 'slight-right.png',
   'uturn-left': BASE + 'uturn-left.png',
   'uturn-right': BASE + 'uturn-right.png',
+  'sharp-left': BASE + 'sharp-left.png',
+  'sharp-right': BASE + 'sharp-right.png',
   arrive: BASE + 'arrive.png'
 }
 
@@ -92,9 +101,10 @@ export default {
     iconPath: '',
     actionText: '',
     distText: '',
-    remainText: '',
-    hintText: '手机上打开高德导航',
-    subText: '蓝牙连着手环就会自动同步',
+    remainTime: '',
+    remainDist: '',
+    hintText: '手机上打开导航App',
+    subText: '保持手环连接小米运动健康',
     lastSeq: 0
   },
 
@@ -134,11 +144,19 @@ export default {
   handleMessage(msg) {
     if (!msg || !msg.type) return
     if (msg.type === 'nav') {
-      this.hasNav = true
-      this.actionText = msg.action || '直行'
-      this.iconPath = ICONS[msg.turn] || ICONS.straight
-      this.distText = this.formatDist(msg.distMeters)
-      this.remainText = this.formatRemain(msg.remainSeconds, msg.remainMeters)
+      // 只在值变化时才赋值，避免无变化的重复重绘
+      const action = msg.action || '直行'
+      const icon = ICONS[msg.turn] || ICONS.straight
+      const dist = this.formatDist(msg.distMeters)
+      const remain = this.formatRemain(msg.remainSeconds, msg.remainMeters)
+      const remainTime = remain[0]
+      const remainDist = remain[1]
+      if (!this.hasNav) this.hasNav = true
+      if (this.actionText !== action) this.actionText = action
+      if (this.iconPath !== icon) this.iconPath = icon
+      if (this.distText !== dist) this.distText = dist
+      if (this.remainTime !== remainTime) this.remainTime = remainTime
+      if (this.remainDist !== remainDist) this.remainDist = remainDist
       if (msg.seq && msg.seq > this.lastSeq) {
         this.lastSeq = msg.seq
         if (msg.vibrate !== false) {
@@ -154,9 +172,10 @@ export default {
       this.lastSeq = 0
       this.hasNav = false
       this.hintText = '导航已结束'
-      this.subText = '手机上打开高德导航'
+      this.subText = '手机上打开导航App'
       this.distText = ''
-      this.remainText = ''
+      this.remainTime = ''
+      this.remainDist = ''
     }
   },
 
@@ -168,18 +187,19 @@ export default {
   },
 
   formatRemain(sec, m) {
-    const parts = []
+    let time = ''
+    let dist = ''
     if (sec !== null && sec !== undefined && !isNaN(sec) && Number(sec) > 0) {
       const mins = Math.round(Number(sec) / 60)
       if (mins >= 60) {
-        parts.push(Math.floor(mins / 60) + '小时' + (mins % 60 > 0 ? (mins % 60) + '分钟' : ''))
+        time = Math.floor(mins / 60) + '小时' + (mins % 60 > 0 ? (mins % 60) + '分钟' : '')
       } else {
-        parts.push(mins + '分钟')
+        time = mins + '分钟'
       }
     }
     const d = this.formatDist(m)
-    if (d && Number(m) > 0) parts.push(d)
-    return parts.join(' · ')
+    if (d && Number(m) > 0) dist = d
+    return [time, dist]
   }
 }
 </script>

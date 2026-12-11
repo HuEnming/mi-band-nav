@@ -51,3 +51,6 @@ screenshots/
 .vscode/
 *.iml
 local.properties
+
+# macOS
+.DS_Store
